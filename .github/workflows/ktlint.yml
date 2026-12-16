@@ -1,0 +1,29 @@
+name: 'ktlintを実行'
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ktlint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 現ブランチからチェックアウト
+        uses: actions/checkout@v7
+
+      - name: Javaのセットアップ
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: 17
+          cache: 'gradle'
+
+      - name: ./gradlewに権限を付与
+        run: |
+          chmod 777 ${{ github.workspace }}/gradlew
+      - name: ktlintを実行
+        run: |
+          ${{ github.workspace }}/gradlew ktlintCheck
