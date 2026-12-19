@@ -41,3 +41,6 @@ bin/
 .DS_Store
 ### Data ###
 data/
+
+### 事前学習のキャッシュ ###
+src/main/resources/*.cbor
