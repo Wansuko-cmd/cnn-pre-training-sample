@@ -38,11 +38,12 @@ private const val PRETRAIN_EPOCHS = 10
 private const val PRETRAIN_BATCH_SIZE = 256
 private const val PRETRAIN_LEARNING_RATE = 0.001f
 
-private const val EPOCHS = 100
+private const val MAX_UPDATE_COUNT = 5000
 private const val BATCH_SIZE = 32
 private const val LEARNING_RATE = 0.001f
 
-private const val EVAL_BATCH_SIZE = 1024
+private const val TRAIN_IMAGE_COUNT = 1
+private const val TRAIN_THRESHOLD = 0.001f
 
 private typealias HiraganaNetwork = Network.Src1.Sink1<List<HiraganaData>, List<Int>>
 
@@ -97,29 +98,31 @@ fun main() = runBlocking {
         }
     }
 
-    // 24 = 4 * (4 + 1 + 1)に分割。SEED を変えても分割は変わらないように、乱数は 0 で固定する
-    val splitRandom = Random(0)
+    // 24 = train=TRAIN_SIZE, dev=4, test=4に分割
     val groups = HiraganaDatasets.Handwriting.all()
         .groupBy { it.label }.values
-        .map { it.shuffled(splitRandom).chunked(4) }
-    val train = groups.flatMap { it.slice(0 until 4) }.flatten()
-    val dev = groups.flatMap { it[4] }
-    val test = groups.flatMap { it[5] }
+        .map { it.shuffled(Random(0)) }
+    val train = groups.flatMap { it.slice(0 until TRAIN_IMAGE_COUNT) }
+    val dev = groups.flatMap { it.slice(16 until 20) }
+    val test = groups.flatMap { it.slice(20 until 24) }
 
     println("手書き: train=${train.size} dev=${dev.size} test=${test.size}")
     println("学習前: dev=${network.accuracy(dev)}%")
 
     val random = Random(SEED)
-    for (epoch in 1..EPOCHS) {
+    var update = 0
+    while (true) {
         val loss = train.shuffled(random).chunked(BATCH_SIZE)
             .map { data -> network.train(input = data, label = data.map { it.label }) }
-            .toBatch().batchAverage().unwrap()
-        val devAcc = network.accuracy(dev)
-        val testAcc = network.accuracy(test)
-        println("ep=$epoch/$EPOCHS loss=$loss dev=$devAcc% test=$testAcc%")
+            .toBatch()
+            .also { update += it.size }
+            .batchAverage().unwrap()
+
+        println("update=$update/$MAX_UPDATE_COUNT loss=$loss dev=${network.accuracy(dev)}% test=${network.accuracy(test)}%")
+        if (loss <= TRAIN_THRESHOLD || update >= MAX_UPDATE_COUNT) break
     }
 
-    println("dev=${network.correct(dev)}/${dev.size} test=${network.correct(test)}/${test.size}")
+    println("dev=${network.accuracy(dev)}% test=${network.accuracy(test)}")
 }
 
 private fun createNetwork(rate: Float) = Network.create(
@@ -141,7 +144,7 @@ private fun createNetwork(rate: Float) = Network.create(
 
 private suspend fun HiraganaNetwork.accuracy(data: List<HiraganaData>): Float = correct(data) * 100f / data.size
 
-private suspend fun HiraganaNetwork.correct(data: List<HiraganaData>): Int = data.chunked(EVAL_BATCH_SIZE).sumOf { chunk ->
+private suspend fun HiraganaNetwork.correct(data: List<HiraganaData>): Int = data.chunked(1024).sumOf { chunk ->
     val predicted = expect(chunk)
     chunk.indices.count { predicted[it] == chunk[it].label }
 }
